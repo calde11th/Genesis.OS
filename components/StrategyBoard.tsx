@@ -2,6 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { generateUGCStrategy, generateOracleScript } from '../services/geminiService';
 import { Client, Project, Task, StrategyFoundation } from '../types';
 
+const FoundationCard = ({ title, children, colorClass = "text-gray-200" }: { title: string, children?: React.ReactNode, colorClass?: string }) => (
+    <div className="bg-black border border-nexus-border p-5 rounded-lg h-full">
+        <h3 className="text-[10px] font-mono uppercase tracking-widest text-gray-500 mb-3 border-b border-gray-900 pb-2">{title}</h3>
+        <div className={`text-xs font-mono whitespace-pre-wrap leading-relaxed ${colorClass}`}>
+            {children}
+        </div>
+    </div>
+);
+
 const StrategyBoard: React.FC = () => {
   // Data State
   const [clients, setClients] = useState<Client[]>([]);
@@ -9,11 +18,14 @@ const StrategyBoard: React.FC = () => {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   
   // UI State
-  const [activeTab, setActiveTab] = useState<'CALENDAR' | 'STRATEGY_DECK'>('CALENDAR');
+  const [activeTab, setActiveTab] = useState<'CALENDAR' | 'STRATEGY_DECK' | 'AVATAR_SYSTEMS'>('CALENDAR');
   const [isCreatingClient, setIsCreatingClient] = useState(false);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [newClientName, setNewClientName] = useState('');
-  const [newProjectData, setNewProjectData] = useState({ name: '', niche: '', goal: '' });
+  
+  // Project Creation Inputs
+  const [newProjectData, setNewProjectData] = useState({ name: '', why: '', forWhat: '' });
+  
   const [duration, setDuration] = useState<15 | 30>(15);
   const [loading, setLoading] = useState(false);
   const [generatingScriptId, setGeneratingScriptId] = useState<string | null>(null);
@@ -62,8 +74,8 @@ const StrategyBoard: React.FC = () => {
     const newProject: Project = {
       id: Date.now().toString(),
       name: newProjectData.name,
-      niche: newProjectData.niche,
-      goal: newProjectData.goal,
+      niche: "UGC Society",
+      goal: newProjectData.forWhat,
       tasks: [],
       createdAt: Date.now()
     };
@@ -74,42 +86,45 @@ const StrategyBoard: React.FC = () => {
       }
       return c;
     }));
-
-    setNewProjectData({ name: '', niche: '', goal: '' });
+    
     setIsCreatingProject(false);
     setSelectedProjectId(newProject.id);
   };
 
   const generateTasksForProject = async () => {
     if (!selectedProject) return;
+    
+    const whyInput = newProjectData.why || "To build a personal brand";
+    const forWhatInput = newProjectData.forWhat || "To sell high ticket coaching";
+
     setLoading(true);
     try {
-      // Return { foundation, calendar }
-      const data = await generateUGCStrategy(selectedProject.niche, selectedProject.goal, duration);
+      const data = await generateUGCStrategy(whyInput, forWhatInput, duration);
       
       if (!data || !data.calendar || !Array.isArray(data.calendar)) {
-        console.error("Invalid data format received from AI", data);
-        alert("The Strategy Agent returned incomplete data. Please try again.");
+        alert("Avatar Architect returned incomplete data.");
         return;
       }
 
       const newTasks: Task[] = data.calendar.map(s => ({
         ...s,
         id: Math.random().toString(36).substr(2, 9),
+        title: `Day ${s.day}: ${s.format}`,
+        script_outline: s.content_plan,
         completed: false
       }));
 
       updateProject(selectedProject.id, {
         tasks: [...selectedProject.tasks, ...newTasks],
-        foundation: data.foundation
+        foundation: data.foundation,
+        goal: data.foundation.forWhat
       });
       
-      // Auto-switch to deck to show the foundation
       setActiveTab('STRATEGY_DECK');
 
     } catch (e) {
       console.error(e);
-      alert("Error generating strategy. Check console for details.");
+      alert("Error generating strategy.");
     } finally {
       setLoading(false);
     }
@@ -120,8 +135,6 @@ const StrategyBoard: React.FC = () => {
     setGeneratingScriptId(task.id);
     try {
         const script = await generateOracleScript(task, selectedProject.foundation);
-        
-        // Update task with script
         const updatedTasks = selectedProject.tasks.map(t => 
             t.id === task.id ? { ...t, oracleScript: script } : t
         );
@@ -161,15 +174,6 @@ const StrategyBoard: React.FC = () => {
     updateProject(selectedProject.id, { tasks: updatedTasks });
   };
 
-  const FoundationCard = ({ title, children, colorClass = "text-gray-200" }: { title: string, children: React.ReactNode, colorClass?: string }) => (
-      <div className="bg-black border border-nexus-border p-5 rounded-lg">
-          <h3 className="text-[10px] font-mono uppercase tracking-widest text-gray-500 mb-3 border-b border-gray-900 pb-2">{title}</h3>
-          <div className={`text-xs font-mono whitespace-pre-wrap leading-relaxed ${colorClass}`}>
-              {children}
-          </div>
-      </div>
-  );
-
   return (
     <div className="h-full flex gap-6 relative">
       {/* SCRIPT MODAL */}
@@ -207,12 +211,7 @@ const StrategyBoard: React.FC = () => {
         <div className="bg-nexus-panel border border-nexus-border rounded-lg flex flex-col h-1/2 overflow-hidden">
           <div className="p-4 border-b border-nexus-border flex justify-between items-center bg-black/20">
             <h2 className="font-mono text-gray-400 text-xs uppercase tracking-wider">Clients</h2>
-            <button 
-              onClick={() => setIsCreatingClient(true)}
-              className="text-nexus-gold hover:text-white text-lg leading-none"
-            >
-              +
-            </button>
+            <button onClick={() => setIsCreatingClient(true)} className="text-nexus-gold hover:text-white text-lg leading-none">+</button>
           </div>
           
           {isCreatingClient && (
@@ -235,14 +234,10 @@ const StrategyBoard: React.FC = () => {
                  key={client.id}
                  onClick={() => { setSelectedClientId(client.id); setSelectedProjectId(null); }}
                  className={`p-3 text-sm cursor-pointer border-l-2 font-mono hover:bg-white/5 transition-colors flex justify-between group
-                    ${selectedClientId === client.id 
-                      ? 'border-nexus-gold text-white bg-white/5' 
-                      : 'border-transparent text-gray-500'}`}
+                    ${selectedClientId === client.id ? 'border-nexus-gold text-white bg-white/5' : 'border-transparent text-gray-500'}`}
                >
                   <span>{client.name}</span>
-                  <span className="opacity-0 group-hover:opacity-100 text-[10px] bg-nexus-border px-1 rounded text-gray-400">
-                    {client.projects.length}
-                  </span>
+                  <span className="opacity-0 group-hover:opacity-100 text-[10px] bg-nexus-border px-1 rounded text-gray-400">{client.projects.length}</span>
                </div>
              ))}
           </div>
@@ -251,23 +246,12 @@ const StrategyBoard: React.FC = () => {
         {/* Project List */}
         <div className="bg-nexus-panel border border-nexus-border rounded-lg flex flex-col h-1/2 overflow-hidden">
           <div className="p-4 border-b border-nexus-border flex justify-between items-center bg-black/20">
-            <h2 className="font-mono text-gray-400 text-xs uppercase tracking-wider">
-              {selectedClient ? `${selectedClient.name} / Projects` : 'Projects'}
-            </h2>
-            {selectedClientId && (
-              <button 
-                onClick={() => setIsCreatingProject(true)}
-                className="text-nexus-neon hover:text-white text-lg leading-none"
-              >
-                +
-              </button>
-            )}
+            <h2 className="font-mono text-gray-400 text-xs uppercase tracking-wider">UGC Campaigns</h2>
+            {selectedClientId && <button onClick={() => setIsCreatingProject(true)} className="text-nexus-neon hover:text-white text-lg leading-none">+</button>}
           </div>
 
           {!selectedClientId ? (
-            <div className="flex-1 flex items-center justify-center text-gray-700 font-mono text-xs">
-              Select a Client
-            </div>
+            <div className="flex-1 flex items-center justify-center text-gray-700 font-mono text-xs">Select a Client</div>
           ) : (
             <>
               {isCreatingProject && (
@@ -275,26 +259,11 @@ const StrategyBoard: React.FC = () => {
                     <input 
                       autoFocus
                       className="w-full bg-transparent border border-nexus-border p-1 text-xs text-white font-mono focus:border-nexus-neon outline-none"
-                      placeholder="Project Name..."
+                      placeholder="Campaign Name..."
                       value={newProjectData.name}
                       onChange={e => setNewProjectData({...newProjectData, name: e.target.value})}
                     />
-                    <input 
-                      className="w-full bg-transparent border border-nexus-border p-1 text-xs text-white font-mono focus:border-nexus-neon outline-none"
-                      placeholder="Niche..."
-                      value={newProjectData.niche}
-                      onChange={e => setNewProjectData({...newProjectData, niche: e.target.value})}
-                    />
-                     <input 
-                      className="w-full bg-transparent border border-nexus-border p-1 text-xs text-white font-mono focus:border-nexus-neon outline-none"
-                      placeholder="Goal..."
-                      value={newProjectData.goal}
-                      onChange={e => setNewProjectData({...newProjectData, goal: e.target.value})}
-                      onKeyDown={e => e.key === 'Enter' && createProject()}
-                    />
-                    <button onClick={createProject} className="w-full bg-nexus-neon/20 text-nexus-neon text-xs py-1 font-mono hover:bg-nexus-neon hover:text-black">
-                      CREATE
-                    </button>
+                     <button onClick={createProject} className="w-full bg-nexus-neon/20 text-nexus-neon text-xs py-1 font-mono hover:bg-nexus-neon hover:text-black">CREATE CAMPAIGN</button>
                  </div>
               )}
 
@@ -304,15 +273,12 @@ const StrategyBoard: React.FC = () => {
                     key={project.id}
                     onClick={() => setSelectedProjectId(project.id)}
                     className={`p-3 text-sm cursor-pointer border-l-2 font-mono hover:bg-white/5 transition-colors flex flex-col gap-1
-                       ${selectedProjectId === project.id 
-                         ? 'border-nexus-neon text-white bg-white/5' 
-                         : 'border-transparent text-gray-500'}`}
+                       ${selectedProjectId === project.id ? 'border-nexus-neon text-white bg-white/5' : 'border-transparent text-gray-500'}`}
                   >
                      <div className="flex justify-between items-center">
                        <span className="font-bold">{project.name}</span>
-                       <span className="text-[9px] text-gray-600">{project.tasks.length} tasks</span>
+                       <span className="text-[9px] text-gray-600">{project.tasks.length}</span>
                      </div>
-                     <span className="text-[10px] truncate opacity-60">{project.goal}</span>
                   </div>
                 ))}
               </div>
@@ -321,199 +287,158 @@ const StrategyBoard: React.FC = () => {
         </div>
       </div>
 
-      {/* RIGHT PANEL: TASK BOARD */}
+      {/* RIGHT PANEL: UGC SOCIETY BOARD */}
       <div className="flex-1 bg-nexus-panel border border-nexus-border rounded-lg flex flex-col overflow-hidden relative">
         {!selectedProject ? (
           <div className="absolute inset-0 flex items-center justify-center flex-col text-gray-700">
-             <div className="text-4xl mb-4 opacity-20">▤</div>
-             <p className="font-mono text-sm uppercase tracking-widest">Select a Project to Initialize</p>
+             <div className="text-4xl mb-4 opacity-20">⚡</div>
+             <p className="font-mono text-sm uppercase tracking-widest">Select a Campaign</p>
           </div>
         ) : (
           <>
-            {/* Project Header */}
+            {/* Header */}
             <div className="p-6 border-b border-nexus-border bg-black/20 flex justify-between items-center">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                   <h1 className="text-2xl font-bold text-white font-mono">{selectedProject.name}</h1>
-                   <span className="px-2 py-0.5 rounded bg-nexus-neon/10 text-nexus-neon text-[10px] font-mono border border-nexus-neon/20 uppercase">
-                     {selectedProject.niche}
-                   </span>
-                </div>
-                <p className="text-gray-500 font-mono text-xs">OBJECTIVE: {selectedProject.goal}</p>
+              <div className="flex flex-col gap-1">
+                 <h1 className="text-2xl font-bold text-white font-mono flex items-center gap-3">
+                     {selectedProject.name}
+                     {selectedProject.foundation && <span className="text-[10px] bg-nexus-gold/20 text-nexus-gold border border-nexus-gold/50 px-2 py-0.5 rounded">UGC SOCIETY ACTIVE</span>}
+                 </h1>
               </div>
               
               <div className="flex items-center gap-4">
-                  {/* TABS */}
-                  <div className="flex bg-black border border-nexus-border rounded overflow-hidden">
-                      <button 
-                        onClick={() => setActiveTab('CALENDAR')}
-                        className={`px-3 py-1 text-xs font-mono uppercase transition-colors ${activeTab === 'CALENDAR' ? 'bg-white text-black font-bold' : 'text-gray-500 hover:text-white'}`}
-                      >
-                          Calendar
-                      </button>
-                      <button 
-                        onClick={() => setActiveTab('STRATEGY_DECK')}
-                        className={`px-3 py-1 text-xs font-mono uppercase transition-colors ${activeTab === 'STRATEGY_DECK' ? 'bg-nexus-gold text-black font-bold' : 'text-gray-500 hover:text-nexus-gold'}`}
-                      >
-                          Strategy Deck
-                      </button>
+                  <div className="flex bg-black/40 rounded-lg p-1 border border-white/5">
+                      {(['CALENDAR', 'STRATEGY_DECK', 'AVATAR_SYSTEMS'] as const).map(tab => (
+                          <button
+                              key={tab}
+                              onClick={() => setActiveTab(tab)}
+                              className={`px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded transition-all ${
+                                  activeTab === tab ? 'bg-white/10 text-white shadow-sm' : 'text-gray-500 hover:text-gray-300'
+                              }`}
+                          >
+                              {tab.replace('_', ' ')}
+                          </button>
+                      ))}
                   </div>
-
-                  <div className="w-px h-6 bg-gray-800"></div>
-
-                  <div className="flex items-center gap-2">
-                      <select 
-                        value={duration} 
-                        onChange={(e) => setDuration(Number(e.target.value) as 15 | 30)}
-                        className="bg-black border border-nexus-border text-xs text-white p-1 font-mono outline-none focus:border-nexus-neon"
-                      >
-                          <option value={15}>15 Days</option>
-                          <option value={30}>30 Days</option>
-                      </select>
-                  </div>
-                  <button 
-                    onClick={generateTasksForProject}
-                    disabled={loading}
-                    className="px-6 py-2 bg-nexus-neon text-black font-bold font-mono text-xs uppercase hover:bg-white transition-colors flex items-center gap-2"
-                  >
-                    {loading ? (
-                    <>
-                        <span className="w-3 h-3 border-2 border-black border-t-transparent rounded-full animate-spin"></span>
-                        UGC AGENT ACTIVE...
-                    </>
-                    ) : (
-                    <>
-                        <span>+</span> GENERATE STRATEGY
-                    </>
-                    )}
-                  </button>
+                  {!selectedProject.foundation ? (
+                      <div className="flex items-center gap-2">
+                          <select 
+                              className="bg-black border border-nexus-border text-xs text-gray-400 p-1.5 rounded font-mono"
+                              value={duration}
+                              onChange={(e) => setDuration(Number(e.target.value) as 15|30)}
+                          >
+                              <option value={15}>15 DAYS</option>
+                              <option value={30}>30 DAYS</option>
+                          </select>
+                          <button 
+                              onClick={generateTasksForProject}
+                              disabled={loading}
+                              className="bg-nexus-gold/20 border border-nexus-gold text-nexus-gold text-[10px] font-bold px-4 py-2 rounded uppercase hover:bg-nexus-gold hover:text-black transition-colors"
+                          >
+                              {loading ? 'INITIALIZING...' : 'INITIALIZE STRATEGY'}
+                          </button>
+                      </div>
+                  ) : (
+                       <div className="text-[10px] text-gray-500 font-mono uppercase border border-white/10 px-3 py-1 rounded">
+                           Campaign Active
+                       </div>
+                  )}
               </div>
             </div>
 
-            {/* MAIN CONTENT AREA */}
-            <div className="flex-1 overflow-y-auto p-6 bg-[linear-gradient(to_right,#80808008_1px,transparent_1px),linear-gradient(to_bottom,#80808008_1px,transparent_1px)] bg-[size:24px_24px]">
-               
-               {/* --- STRATEGY DECK VIEW --- */}
-               {activeTab === 'STRATEGY_DECK' && (
-                   <div className="max-w-4xl mx-auto space-y-8">
-                       {selectedProject.foundation ? (
-                           <>
-                             {/* SECTION 1: CORE MOTIVATION */}
-                             <div className="grid grid-cols-2 gap-4">
-                                 <FoundationCard title="THE WHY (MOTIVATION)">{selectedProject.foundation.why}</FoundationCard>
-                                 <FoundationCard title="THE FOR WHAT (GOAL)">{selectedProject.foundation.forWhat}</FoundationCard>
+            {/* Content Area */}
+            <div className="flex-1 overflow-y-auto p-6 bg-black/10">
+                {activeTab === 'CALENDAR' && (
+                    <div className="space-y-4">
+                        {selectedProject.tasks.length === 0 ? (
+                             <div className="text-center py-20 opacity-30">
+                                 <div className="text-4xl mb-2">🗓</div>
+                                 <p className="font-mono text-xs uppercase">No Calendar Generated</p>
                              </div>
-
-                             {/* SECTION 2: VALUE CANVAS */}
-                             <div className="bg-nexus-panel border border-nexus-border rounded-lg p-6">
-                                 <h2 className="text-nexus-neon font-mono text-sm uppercase mb-4 flex items-center gap-2">
-                                     <span className="text-lg">◈</span> Value Canvas
-                                 </h2>
-                                 <div className="grid grid-cols-3 gap-4">
-                                     <FoundationCard title="AUDIENCE" colorClass="text-gray-400">{selectedProject.foundation.valueCanvas.audience}</FoundationCard>
-                                     <FoundationCard title="COMPETITION" colorClass="text-gray-400">{selectedProject.foundation.valueCanvas.competition}</FoundationCard>
-                                     <FoundationCard title="PROPOSAL" colorClass="text-white font-bold">{selectedProject.foundation.valueCanvas.proposal}</FoundationCard>
-                                 </div>
-                             </div>
-
-                             {/* SECTION 3: THE 4Ps */}
-                             <div className="bg-nexus-panel border border-nexus-border rounded-lg p-6">
-                                 <h2 className="text-nexus-gold font-mono text-sm uppercase mb-4 flex items-center gap-2">
-                                     <span className="text-lg">❖</span> The 4Ps Architecture
-                                 </h2>
-                                 <div className="grid grid-cols-2 gap-4">
-                                     <FoundationCard title="PERSONAJE (CHARACTER)">{selectedProject.foundation.fourPs.character}</FoundationCard>
-                                     <FoundationCard title="PRODUCTO (PRODUCT)">{selectedProject.foundation.fourPs.product}</FoundationCard>
-                                     <FoundationCard title="POSICIONAMIENTO (POSITIONING)">{selectedProject.foundation.fourPs.positioning}</FoundationCard>
-                                     <FoundationCard title="PERSONALIDAD (PERSONALITY)">{selectedProject.foundation.fourPs.personality}</FoundationCard>
-                                 </div>
-                             </div>
-                           </>
-                       ) : (
-                           <div className="flex flex-col items-center justify-center h-64 text-gray-600">
-                               <p className="font-mono text-xs">NO STRATEGY DECK GENERATED YET</p>
-                               <p className="font-mono text-[10px] mt-2 opacity-60">Click "Generate Strategy" to build the foundation.</p>
-                           </div>
-                       )}
-                   </div>
-               )}
-
-               {/* --- CALENDAR VIEW --- */}
-               {activeTab === 'CALENDAR' && (
-                    <>
-                    {selectedProject.tasks.length === 0 ? (
-                        <div className="h-full flex flex-col items-center justify-center text-gray-600 space-y-4">
-                            <p className="font-mono text-xs">NO STRATEGY DATA</p>
-                            <button onClick={generateTasksForProject} className="text-nexus-neon hover:underline font-mono text-xs">
-                            Initiate UGC Society Agent
-                            </button>
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-4">
-                            {selectedProject.tasks.map(task => (
-                            <div 
-                                key={task.id} 
-                                className={`bg-black border p-4 rounded group transition-all duration-300 relative flex flex-col h-[320px]
-                                ${task.completed ? 'border-nexus-success/30 opacity-60' : 'border-nexus-border hover:border-nexus-gold/50'}`}
-                            >
-                                <div className="flex justify-between items-start mb-3">
-                                    <span className="text-[10px] font-mono text-gray-500 uppercase border border-gray-800 px-1 rounded">
-                                    Day {task.day} • {task.format}
-                                    </span>
-                                    <button 
-                                    onClick={() => deleteTask(task.id)}
-                                    className="text-gray-700 hover:text-nexus-error opacity-0 group-hover:opacity-100 transition-opacity"
-                                    >
-                                    ×
-                                    </button>
-                                </div>
-                                
-                                <h3 className={`text-sm font-bold mb-2 leading-tight ${task.completed ? 'text-gray-500 line-through' : 'text-gray-200'}`}>
-                                {task.title}
-                                </h3>
-                                
-                                <div className="flex-1 overflow-y-auto pr-2 scrollbar-thin">
-                                    <p className="text-[10px] text-nexus-gold/80 font-mono mb-2 uppercase">HOOK: "{task.hook}"</p>
-                                    <p className="text-[10px] text-gray-500 font-mono whitespace-pre-wrap leading-relaxed">{task.script_outline}</p>
-                                </div>
-
-                                <div className="mt-3 pt-3 border-t border-gray-900 space-y-3">
-                                    {/* ORACLE SCRIPT BUTTON */}
-                                    {task.oracleScript ? (
+                        ) : (
+                            selectedProject.tasks.map(task => (
+                                <div key={task.id} className="bg-black/40 border border-white/5 p-4 rounded-lg flex gap-4 group hover:border-nexus-border transition-colors">
+                                    <div className="flex flex-col items-center gap-2 pt-1">
                                         <button 
-                                            onClick={() => setViewScriptId(task.id)}
-                                            className="w-full py-1.5 border border-nexus-gold/50 text-nexus-gold text-[10px] font-mono uppercase hover:bg-nexus-gold hover:text-black transition-colors"
+                                            onClick={() => toggleTask(task.id)}
+                                            className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${task.completed ? 'bg-nexus-success border-nexus-success' : 'border-gray-600 hover:border-nexus-success'}`}
                                         >
-                                            👁 VIEW ORACLE SCRIPT
+                                            {task.completed && <span className="text-black text-[10px]">✓</span>}
                                         </button>
-                                    ) : (
-                                        <button 
-                                            onClick={() => handleGenerateOracleScript(task)}
-                                            disabled={generatingScriptId === task.id || !selectedProject.foundation}
-                                            className="w-full py-1.5 bg-white/5 border border-transparent text-gray-400 text-[10px] font-mono uppercase hover:border-white/20 hover:text-white transition-colors disabled:opacity-50"
-                                        >
-                                            {generatingScriptId === task.id ? 'GENERATING...' : '✦ GENERATE ORACLE SCRIPT'}
-                                        </button>
-                                    )}
-
-                                    <div className="flex items-center gap-2">
-                                        <input 
-                                            type="checkbox" 
-                                            checked={task.completed}
-                                            onChange={() => toggleTask(task.id)}
-                                            className="w-4 h-4 rounded border-gray-700 bg-black checked:bg-nexus-success checked:border-nexus-success focus:ring-0 cursor-pointer accent-nexus-success"
-                                        />
-                                        <span className={`text-[10px] font-mono uppercase ${task.completed ? 'text-nexus-success' : 'text-gray-600'}`}>
-                                            {task.completed ? 'PUBLISHED' : 'SCHEDULED'}
-                                        </span>
+                                        <span className="text-[9px] font-mono text-gray-600">D{task.day}</span>
+                                    </div>
+                                    <div className="flex-1 space-y-2">
+                                        <div className="flex justify-between items-start">
+                                            <h3 className={`font-mono text-xs text-gray-200 ${task.completed ? 'line-through opacity-50' : ''}`}>
+                                                <span className="text-nexus-gold mr-2">[{task.format}]</span>
+                                                {task.hook}
+                                            </h3>
+                                            <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                <button onClick={() => handleGenerateOracleScript(task)} className="text-[10px] text-nexus-neon border border-nexus-neon/30 px-2 py-1 rounded hover:bg-nexus-neon hover:text-black">
+                                                    {generatingScriptId === task.id ? 'WRITING...' : task.oracleScript ? 'VIEW SCRIPT' : 'GENERATE SCRIPT'}
+                                                </button>
+                                                <button onClick={() => deleteTask(task.id)} className="text-gray-600 hover:text-red-500">×</button>
+                                            </div>
+                                        </div>
+                                        <p className="text-xs text-gray-400 font-mono leading-relaxed pl-2 border-l border-white/10">{task.script_outline}</p>
+                                        <div className="flex gap-2">
+                                            <span className="text-[9px] bg-white/5 text-gray-500 px-2 py-0.5 rounded font-mono border border-white/5">
+                                                SEO: {task.seo_hacks}
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
-                            ))}
+                            ))
+                        )}
+                    </div>
+                )}
+
+                {activeTab === 'STRATEGY_DECK' && selectedProject.foundation && (
+                    <div className="grid grid-cols-2 gap-4 h-full">
+                        <div className="col-span-2">
+                            <FoundationCard title="OFFER STATEMENT & MISSION" colorClass="text-nexus-gold">
+                                {selectedProject.foundation.offerStatement}
+                                <div className="mt-4 grid grid-cols-2 gap-4">
+                                    <div><span className="block text-gray-500 text-[9px]">WHY</span>{selectedProject.foundation.why}</div>
+                                    <div><span className="block text-gray-500 text-[9px]">FOR WHAT (GOAL)</span>{selectedProject.foundation.forWhat}</div>
+                                </div>
+                            </FoundationCard>
                         </div>
-                    )}
-                    </>
-               )}
+                        <FoundationCard title="AUDIENCE & PROPOSAL">
+                            <span className="block text-nexus-neon mb-1">AUDIENCE:</span> {selectedProject.foundation.valueCanvas.audience}
+                            <span className="block text-nexus-neon mt-3 mb-1">PROPOSAL:</span> {selectedProject.foundation.valueCanvas.proposal}
+                            <span className="block text-gray-500 mt-3 mb-1">COMPETITION GAP:</span> {selectedProject.foundation.valueCanvas.competition}
+                        </FoundationCard>
+                        <FoundationCard title="THE 4 Ps">
+                            <ul className="space-y-2">
+                                <li><span className="text-gray-500">CHARACTER:</span> {selectedProject.foundation.fourPs.character}</li>
+                                <li><span className="text-gray-500">PRODUCT:</span> {selectedProject.foundation.fourPs.product}</li>
+                                <li><span className="text-gray-500">POSITIONING:</span> {selectedProject.foundation.fourPs.positioning}</li>
+                                <li><span className="text-gray-500">PERSONALITY:</span> {selectedProject.foundation.fourPs.personality}</li>
+                            </ul>
+                        </FoundationCard>
+                    </div>
+                )}
+                
+                {activeTab === 'STRATEGY_DECK' && !selectedProject.foundation && (
+                     <div className="text-center py-20 opacity-30">Strategy Not Initialized</div>
+                )}
+
+                {activeTab === 'AVATAR_SYSTEMS' && selectedProject.foundation && (
+                    <div className="space-y-4">
+                        <FoundationCard title="AVATAR ENGINEERING (PSYCHOGRAPHICS)">
+                            {selectedProject.foundation.avatarEngineering.description}
+                        </FoundationCard>
+                         <FoundationCard title="MASTER PROMPT (CONSISTENCY SEED)">
+                            <div className="bg-black p-3 rounded border border-white/10 font-mono text-[10px] text-gray-400">
+                                {selectedProject.foundation.avatarEngineering.masterPrompt}
+                            </div>
+                        </FoundationCard>
+                         <FoundationCard title="LEAD MAGNET STRATEGY">
+                            <span className="text-nexus-gold block mb-2">{selectedProject.foundation.leadStrategy.magnetProposal}</span>
+                            <div className="text-gray-400">{selectedProject.foundation.leadStrategy.dmFlow}</div>
+                        </FoundationCard>
+                    </div>
+                )}
             </div>
           </>
         )}

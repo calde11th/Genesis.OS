@@ -1,15 +1,26 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { NeuroAnalysis, StrategyItem, LuxeSpec, CineScene, StrategyFoundation } from "../types";
+import { NeuroAnalysis, StrategyItem, LuxeSpec, CineScene, StrategyFoundation, Language } from "../types";
 import { PROMPTS } from "./systemPrompts";
 
 const apiKey = process.env.API_KEY || '';
 const ai = new GoogleGenAI({ apiKey });
 
-// --- LUXE STUDIO ---
+// --- UTILS ---
+const getLanguageInstruction = (lang: Language) => {
+    return lang === 'ES' 
+        ? "IMPORTANTE: Responde ÚNICAMENTE en ESPAÑOL (Spanish)." 
+        : "IMPORTANT: Respond ONLY in ENGLISH.";
+};
+
+// --- LUXE PROMPT STUDIO ---
 export const generateLuxeSpec = async (subject: string, vibe: string, lighting: string): Promise<LuxeSpec> => {
   try {
-    const prompt = `Input: Subject="${subject}", Vibe="${vibe}", Lighting="${lighting}".
-    Apply the 5 Layers of Organic Physics. Generate the JSON Specification.`;
+    const prompt = `INPUTS:
+    Subject/Focus: "${subject}"
+    Atmosphere/Vibe: "${vibe}"
+    Lighting Preference: "${lighting}"
+
+    Execute the protocol: Apply 5 Layers of Organic Physics. Generate the Hyper-Realist JSON Specification.`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
@@ -29,15 +40,33 @@ export const generateLuxeSpec = async (subject: string, vibe: string, lighting: 
 };
 
 export const generateImageFromSpec = async (spec: LuxeSpec): Promise<string> => {
-    // Construct a dense prompt from the JSON spec for the image model
-    const prompt = `Photorealistic, Cinematic. 
-    Scene: ${spec.global_context.scene_description}. 
-    Lighting: ${spec.global_context.lighting.quality}, ${spec.global_context.lighting.direction}.
-    Objects: ${spec.objects.map(o => `${o.label} (${o.visual_attributes.texture}, ${o.visual_attributes.material})`).join(', ')}.
-    Quality: ${spec.meta.image_quality}. 8k, raw photo.`;
+    // Construct a dense, hyper-detailed prompt from the v4.1 JSON spec
+    // This allows the "Camera" to understand the "Director's" complex instructions
+    
+    const objectsPrompt = spec.objects.map(o => 
+        `${o.prominence} ${o.label} (${o.visual_attributes.material}, ${o.visual_attributes.texture}, ${o.visual_attributes.state}). Micro-details: ${o.micro_details.join(', ')}. Action/Pose: ${o.pose_or_orientation}`
+    ).join(' | ');
+
+    const prompt = `
+        HYPER-REALISTIC CINEMATIC SHOT. 8k, Raw Photo.
+        
+        CONTEXT: ${spec.global_context.scene_description}. ${spec.global_context.time_of_day}, ${spec.global_context.weather_atmosphere}.
+        
+        COMPOSITION: ${spec.composition.framing}, ${spec.composition.camera_angle}. Focal Point: ${spec.composition.focal_point}. Depth of field: ${spec.composition.depth_of_field}.
+        
+        SUBJECTS & OBJECTS (ORGANIC PHYSICS APPLIED): ${objectsPrompt}.
+        
+        LIGHTING RIG: ${spec.global_context.lighting.quality} light from ${spec.global_context.lighting.direction}. Source: ${spec.global_context.lighting.source}. Color Temp: ${spec.global_context.lighting.color_temp}.
+        
+        PALETTE: ${spec.color_palette.dominant_hex_estimates.join(', ')}. Contrast: ${spec.color_palette.contrast_level}.
+        
+        OPTICAL QUALITY: ${spec.meta.image_quality}. ${spec.meta.image_type}.
+        
+        NO CGI, NO ARTIFICIAL SMOOTHNESS. IMPERFECT, ORGANIC, TACTILE.
+    `;
 
     const imageResponse = await ai.models.generateContent({
-      model: 'gemini-2.5-flash-image', // Using flash-image for speed/cost in this demo, switch to Imagen 3 in prod
+      model: 'gemini-2.5-flash-image', 
       contents: { parts: [{ text: prompt }] },
       config: { imageConfig: { aspectRatio: "16:9" } }
     });
@@ -92,13 +121,16 @@ export const analyzeNeuroCopy = async (text: string): Promise<NeuroAnalysis> => 
 };
 
 // --- STRATEGY / UGC SOCIETY ---
-export const generateUGCStrategy = async (niche: string, goal: string, duration: number): Promise<{foundation: StrategyFoundation, calendar: StrategyItem[]}> => {
+export const generateUGCStrategy = async (why: string, forWhat: string, duration: number): Promise<{foundation: StrategyFoundation, calendar: StrategyItem[]}> => {
     try {
         const response = await ai.models.generateContent({
             model: 'gemini-2.5-flash',
-            contents: `Niche: ${niche}. Goal: ${goal}. Duration: ${duration} days.
-            First, analyze the Strategy Foundation (Why, For What, Value Canvas, 4Ps).
-            Then, generate the content calendar.`,
+            contents: `INPUTS: 
+            TU POR QUÉ (Motivación): ${why}. 
+            TU PARA QUÉ (Negocio): ${forWhat}. 
+            DURACIÓN: ${duration} días.
+            
+            Generate the "Pack de Lanzamiento Maestro" (Foundation + Calendar) according to UGC Society standards.`,
             config: {
                 systemInstruction: PROMPTS.UGC_SOCIETY,
                 responseMimeType: 'application/json',
@@ -108,6 +140,7 @@ export const generateUGCStrategy = async (niche: string, goal: string, duration:
                         foundation: {
                             type: Type.OBJECT,
                             properties: {
+                                offerStatement: { type: Type.STRING },
                                 why: { type: Type.STRING },
                                 forWhat: { type: Type.STRING },
                                 valueCanvas: {
@@ -128,9 +161,24 @@ export const generateUGCStrategy = async (niche: string, goal: string, duration:
                                         personality: { type: Type.STRING }
                                     },
                                     required: ["character", "product", "positioning", "personality"]
+                                },
+                                avatarEngineering: {
+                                    type: Type.OBJECT,
+                                    properties: {
+                                        description: { type: Type.STRING },
+                                        masterPrompt: { type: Type.STRING }
+                                    }
+                                },
+                                leadStrategy: {
+                                    type: Type.OBJECT,
+                                    properties: {
+                                        magnetProposal: { type: Type.STRING },
+                                        creationPrompt: { type: Type.STRING },
+                                        dmFlow: { type: Type.STRING }
+                                    }
                                 }
                             },
-                            required: ["why", "forWhat", "valueCanvas", "fourPs"]
+                            required: ["why", "forWhat", "valueCanvas", "fourPs", "avatarEngineering", "leadStrategy"]
                         },
                         calendar: {
                             type: Type.ARRAY,
@@ -138,12 +186,12 @@ export const generateUGCStrategy = async (niche: string, goal: string, duration:
                                 type: Type.OBJECT,
                                 properties: {
                                     day: { type: Type.INTEGER },
-                                    title: { type: Type.STRING },
                                     format: { type: Type.STRING },
                                     hook: { type: Type.STRING },
-                                    script_outline: { type: Type.STRING }
+                                    content_plan: { type: Type.STRING },
+                                    seo_hacks: { type: Type.STRING }
                                 },
-                                required: ["day", "title", "format", "hook", "script_outline"]
+                                required: ["day", "format", "hook", "content_plan", "seo_hacks"]
                             }
                         }
                     },
@@ -162,6 +210,96 @@ export const generateUGCStrategy = async (niche: string, goal: string, duration:
         throw e;
     }
 }
+
+// --- ALPHA MAGNET ARCHITECT ---
+export const generateLeadMagnet = async (inputs: {
+    offer: string;
+    avatar: string;
+    format: string;
+    methodology: string;
+}, language: Language): Promise<string> => {
+    try {
+        const langInstruction = getLanguageInstruction(language);
+        const prompt = `
+            ${langInstruction}
+            
+            SOLICITUD DE LEAD MAGNET:
+            1. Oferta Principal (Backend): ${inputs.offer}
+            2. Avatar (Cliente ideal): ${inputs.avatar}
+            3. Formato deseado: ${inputs.format}
+            4. Detalles Metodología UGS: ${inputs.methodology}
+            
+            OUTPUT LANGUAGE: ${language === 'ES' ? 'SPANISH' : 'ENGLISH'}.
+            Procede a generar el documento completo siguiendo la ESTRUCTURA OBLIGATORIA (Portada, Intro, Cambio de Paradigma, Contenido Carnoso, Transición, Oferta CTA).
+        `;
+
+        const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: prompt,
+            config: {
+                systemInstruction: PROMPTS.ALPHA_MAGNET_ARCHITECT
+            }
+        });
+
+        return response.text || "Lead Magnet generation failed.";
+
+    } catch (e) {
+        console.error("Alpha Magnet Error", e);
+        throw e;
+    }
+}
+
+// --- ORACLE LUXE AGENCY ---
+export const generateOracleAsset = async (theme: string, format: string, language: Language): Promise<string> => {
+    try {
+        const langInstruction = getLanguageInstruction(language);
+        const prompt = `
+            ${langInstruction}
+            
+            TEMA CENTRAL: ${theme}
+            FORMATO DE PRODUCCIÓN (CÁMARA): ${format}
+            
+            Genera un Guion Cinematic Asset (Video Vertical) siguiendo estrictamente la estructura VELVET ROPE (Antihook > Build Up > Value > CTA).
+            Formato de salida: Tabla Markdown de 2 Columnas (Visual/Audio | Diálogo/Titular).
+        `;
+
+        const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: prompt,
+            config: {
+                systemInstruction: PROMPTS.ORACLE_LUXE
+            }
+        });
+
+        return response.text || "Oracle Script Generation Failed.";
+    } catch (e) {
+        console.error("Oracle Error", e);
+        throw e;
+    }
+}
+
+
+export const translateText = async (text: string, targetLang: Language): Promise<string> => {
+    try {
+        const prompt = `
+            Translate the following text professionally to ${targetLang === 'ES' ? 'Spanish' : 'English'}.
+            Maintain the formatting (Markdown), tone (Persuasive, High Status), and structure exactly.
+            
+            TEXT TO TRANSLATE:
+            ${text}
+        `;
+
+        const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: prompt
+        });
+
+        return response.text || text;
+    } catch (e) {
+        console.error("Translation Error", e);
+        return text;
+    }
+};
 
 export const generateOracleScript = async (
     task: { title: string, hook: string, format: string, script_outline: string },
